@@ -1,3 +1,4 @@
+import { FORK_ID } from "@t3tools/shared/forkIdentity";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -44,8 +45,8 @@ export const resolveUserDataPath = Effect.fn("desktop.userData.resolveUserDataPa
       return path.resolve(input.userDataDirectoryOverride);
     }
     const names = input.isDevelopment
-      ? { current: "t3code-dev", legacy: "T3 Code (Dev)" }
-      : { current: "t3code-v2", legacy: "T3 Code (Alpha)" };
+      ? { current: `${FORK_ID}-dev`, legacy: `${FORK_ID}-dev` }
+      : { current: FORK_ID, legacy: "t3code-v2" };
     const destinationPath = path.join(input.appDataDirectory, names.current);
     const legacyPath = path.join(input.appDataDirectory, names.legacy);
     const inspect = (resourcePath: string) =>
@@ -68,6 +69,7 @@ export const resolveUserDataPath = Effect.fn("desktop.userData.resolveUserDataPa
       ? legacyState
       : path.join(input.appDataDirectory, "t3code", "Local State");
     if (!(yield* inspect(sourceState))) return destinationPath;
+    // Both apps read the saved connections in the shared T3 home, so they need the same key.
     // Windows safeStorage keys live here. Copy only these preferences, never locked databases.
     const state = yield* fs
       .readFileString(sourceState)

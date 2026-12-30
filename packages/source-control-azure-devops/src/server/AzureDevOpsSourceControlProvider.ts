@@ -9,6 +9,7 @@ import * as Option from "effect/Option";
 import * as AzureDevOpsChangeRequestTemplate from "./azureDevOpsChangeRequestTemplate.ts";
 import * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
 import * as AzureDevOpsCli from "./AzureDevOpsCli.ts";
+import type { AzureDevOpsPatAccount } from "./azureDevOpsPatAccount.ts";
 import type { NormalizedAzureDevOpsPullRequestRecord } from "./azureDevOpsPullRequests.ts";
 import * as SourceControlProvider from "@t3tools/source-control-core/server/SourceControlProvider";
 import {
@@ -16,8 +17,12 @@ import {
   firstSafeAuthLine,
   providerAuth,
   type SourceControlAuthProbeInput,
+  probeSourceControlProvider,
   type SourceControlCliDiscoverySpec,
+  type SourceControlManagedCliDiscoverySpec,
 } from "@t3tools/source-control-core/server/discovery";
+
+const SIGN_IN_HINT = "Run `az login`, or `az devops login` with a personal access token.";
 
 function parseAzureAuth(input: SourceControlAuthProbeInput) {
   const account = input.stdout.trim().split(/\r?\n/)[0]?.trim();
@@ -25,8 +30,7 @@ function parseAzureAuth(input: SourceControlAuthProbeInput) {
   if (input.exitCode !== 0) {
     return providerAuth({
       status: "unauthenticated",
-      detail:
-        firstSafeAuthLine(combinedAuthOutput(input)) ?? "Run `az login` to authenticate Azure CLI.",
+      detail: firstSafeAuthLine(combinedAuthOutput(input)) ?? SIGN_IN_HINT,
     });
   }
 
@@ -59,6 +63,51 @@ export const discovery = {
   installHint:
     "Install the Azure command-line tools (`az`), then enable Azure DevOps support with `az extension add --name azure-devops`.",
 } satisfies SourceControlCliDiscoverySpec;
+
+const PAT_DETAILS: Record<Exclude<AzureDevOpsPatAccount["status"], "signed-in">, string> = {
+  "signed-out": SIGN_IN_HINT,
+  rejected:
+    "Azure DevOps rejected the saved personal access token. Run `az devops login` with a new one.",
+  "organization-unknown":
+    "Set the organization to check with `az devops configure --defaults organization=<url>`.",
+  "extension-missing": "Run `az extension add --name azure-devops` to add Azure DevOps support.",
+  unverified: "Azure DevOps could not be reached to check the saved sign-in.",
+};
+
+function patAuth(pat: AzureDevOpsPatAccount) {
+  if (pat.status === "signed-in") {
+    return providerAuth({ status: "authenticated", account: pat.account, host: "dev.azure.com" });
+  }
+  const unknown = pat.status === "organization-unknown" || pat.status === "unverified";
+  return providerAuth({
+    status: unknown ? "unknown" : "unauthenticated",
+    host: "dev.azure.com",
+    detail: PAT_DETAILS[pat.status],
+  });
+}
+
+/** `az account show` answers first; only a signed-out answer asks about `az devops login`. */
+export const makeDiscovery = Effect.gen(function* () {
+  const azure = yield* AzureDevOpsCli.AzureDevOpsCli;
+  const { process } = yield* SourceControlHost.SourceControlHost;
+  return {
+    type: "managed-cli",
+    kind: discovery.kind,
+    label: discovery.label,
+    installHint: discovery.installHint,
+    probe: (cwd: string) =>
+      probeSourceControlProvider({ spec: discovery, process, cwd }).pipe(
+        Effect.filterOrElse(
+          (item) => item.status !== "available" || item.auth.status !== "unauthenticated",
+          (item) =>
+            Effect.map(azure.patAccount({ cwd }), (pat) =>
+              pat === null ? item : { ...item, auth: patAuth(pat) },
+            ),
+        ),
+      ),
+    refineUnknownRemote: () => Effect.succeed(null),
+  } satisfies SourceControlManagedCliDiscoverySpec;
+});
 
 /**
  * The repository name a remote ends in; `az` takes it decoded and finds org and project itself.

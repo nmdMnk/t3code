@@ -64,7 +64,7 @@ export class AzureDevOpsViewerUnavailableError extends Schema.TaggedError<AzureD
   },
 ) {
   get detail(): string {
-    return "Azure CLI could not name the signed-in account. Run `az login` and retry.";
+    return "Azure CLI could not name the signed-in account. Run `az login` or `az devops login` and retry.";
   }
 
   override get message(): string {
@@ -682,6 +682,34 @@ export const make = Effect.gen(function* () {
     Effect.scoped,
   );
 
+  /** The extension resolves `--creator me`, which answers only once the account has a pull request. */
+  const ownPullRequestAuthor = (cwd: string) =>
+    executeJson({
+      cwd,
+      args: [
+        "repos",
+        "pr",
+        "list",
+        ...detectArgs,
+        "--creator",
+        "me",
+        "--status",
+        "all",
+        "--top",
+        "1",
+      ],
+    }).pipe(
+      Effect.flatMap((result): Effect.Effect<string, AzureDevOpsPullRequestCliError> => {
+        const decoded = decodePullRequestListJson(result.stdout.trim() || "[]");
+        const login = Result.isSuccess(decoded)
+          ? decoded.success.items[0]?.author?.login
+          : undefined;
+        return login === undefined
+          ? Effect.fail(new AzureDevOpsViewerUnavailableError({ command: "az", cwd }))
+          : Effect.succeed(login);
+      }),
+    );
+
   return AzureDevOpsPullRequestCli.of({
     getViewer: Effect.fn("AzureDevOpsPullRequestCli.getViewer")(function (input) {
       return executeJson({ cwd: input.cwd, args: ["account", "show", "--query", "user"] }).pipe(
@@ -701,37 +729,19 @@ export const make = Effect.gen(function* () {
             ? Effect.fail(new AzureDevOpsViewerUnavailableError({ command: "az", cwd: input.cwd }))
             : Effect.succeed(decoded.success);
         }),
-        // `az account show` cannot identify PAT logins; the extension resolves `--creator me`.
+        // `az account show` cannot identify PAT logins, so the extension is asked.
         Effect.catchIf(
           (error) => error._tag !== "AzureDevOpsCliUnavailableError",
           () =>
-            executeJson({
-              cwd: input.cwd,
-              args: [
-                "repos",
-                "pr",
-                "list",
-                ...detectArgs,
-                "--creator",
-                "me",
-                "--status",
-                "all",
-                "--top",
-                "1",
-              ],
-            }).pipe(
-              Effect.flatMap((result): Effect.Effect<string, AzureDevOpsPullRequestCliError> => {
-                const decoded = decodePullRequestListJson(result.stdout.trim() || "[]");
-                const login = Result.isSuccess(decoded)
-                  ? decoded.success.items[0]?.author?.login
-                  : undefined;
-                return login === undefined
-                  ? Effect.fail(
-                      new AzureDevOpsViewerUnavailableError({ command: "az", cwd: input.cwd }),
-                    )
-                  : Effect.succeed(login);
-              }),
-            ),
+            azure
+              .patAccount({ cwd: input.cwd })
+              .pipe(
+                Effect.flatMap((pat) =>
+                  pat?.status === "signed-in"
+                    ? Effect.succeed(pat.account)
+                    : ownPullRequestAuthor(input.cwd),
+                ),
+              ),
         ),
       );
     }),

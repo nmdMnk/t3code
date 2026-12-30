@@ -13,12 +13,14 @@ import * as AzureDevOpsPullRequestCli from "./AzureDevOpsPullRequestCli.ts";
 import * as AzureDevOpsPullRequestProvider from "./AzureDevOpsPullRequestProvider.ts";
 
 const mockedExecute = vi.fn<AzureDevOpsCli.AzureDevOpsCli["Service"]["execute"]>();
+const mockedPatAccount = vi.fn<AzureDevOpsCli.AzureDevOpsCli["Service"]["patAccount"]>();
 
 const layer = it.layer(
   AzureDevOpsPullRequestCli.layer.pipe(
     Layer.provide(
       Layer.mock(AzureDevOpsCli.AzureDevOpsCli)({
         execute: mockedExecute,
+        patAccount: mockedPatAccount,
       }),
     ),
     Layer.provide(NodeServices.layer),
@@ -319,6 +321,39 @@ layer("AzureDevOpsPullRequestCli.layer", (it) => {
         "--output",
         "json",
       ]);
+    }),
+  );
+
+  it.effect("names a PAT account, and asks its pull requests when the extension cannot", () =>
+    Effect.gen(function* () {
+      const signedOut = new AzureDevOpsCli.AzureDevOpsCliAuthenticationError({
+        operation: "execute",
+        command: "az",
+        cwd: "/w",
+        argumentCount: 4,
+        cause: new Error("Please run 'az login'"),
+      });
+      const cli = yield* AzureDevOpsPullRequestCli.AzureDevOpsPullRequestCli;
+
+      mockedExecute.mockReturnValueOnce(Effect.fail(signedOut));
+      mockedPatAccount.mockReturnValueOnce(
+        Effect.succeed({ status: "signed-in", account: "pat@acme.dev" }),
+      );
+      assert.strictEqual(yield* cli.getViewer({ cwd: "/w" }), "pat@acme.dev");
+
+      mockedExecute
+        .mockReturnValueOnce(Effect.fail(signedOut))
+        .mockReturnValueOnce(
+          Effect.succeed(
+            output(
+              JSON.stringify([
+                { ...pullRequestRow, createdBy: { id: "1", uniqueName: "author@acme.dev" } },
+              ]),
+            ),
+          ),
+        );
+      mockedPatAccount.mockReturnValueOnce(Effect.succeed(null));
+      assert.strictEqual(yield* cli.getViewer({ cwd: "/w" }), "author@acme.dev");
     }),
   );
 

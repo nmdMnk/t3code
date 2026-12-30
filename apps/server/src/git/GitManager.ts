@@ -666,7 +666,7 @@ function toPullRequestInfo(summary: ChangeRequest): PullRequestInfo {
   };
 }
 
-function limitContext(value: string, maxChars: number): string {
+export function limitContext(value: string, maxChars: number): string {
   if (value.length <= maxChars) return value;
   return `${value.slice(0, maxChars)}\n\n[truncated]`;
 }
@@ -730,7 +730,7 @@ function summarizeGitActionResult(
 const CONVENTIONAL_CAPITALIZED_DESCRIPTION =
   /^([a-z]+(?:\([^)\n]*\))?!?: )([A-Z][a-z]*)(?![A-Za-z0-9])/;
 
-function sanitizeCommitMessage(
+export function sanitizeCommitMessage(
   generated: {
     subject: string;
     body: string;
@@ -787,7 +787,7 @@ function isCommitAction(
   return action === "commit" || action === "commit_push" || action === "commit_push_pr";
 }
 
-function formatCommitMessage(subject: string, body: string): string {
+export function formatCommitMessage(subject: string, body: string): string {
   const trimmedBody = body.trim();
   if (trimmedBody.length === 0) {
     return subject;
@@ -795,7 +795,7 @@ function formatCommitMessage(subject: string, body: string): string {
   return `${subject}\n\n${trimmedBody}`;
 }
 
-function parseCustomCommitMessage(raw: string): { subject: string; body: string } | null {
+export function parseCustomCommitMessage(raw: string): { subject: string; body: string } | null {
   const normalized = raw.replace(/\r\n/g, "\n").trim();
   if (normalized.length === 0) {
     return null;

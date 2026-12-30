@@ -2,6 +2,7 @@ import * as Schema from "effect/Schema";
 import { GitRefName, NonBlankString, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { GitCommandError } from "./git.ts";
 import { VcsError } from "./vcs.ts";
+import { WorkingCopyActionError } from "./workingCopy.ts";
 
 // An object id or HEAD, never an option-looking ref, since it is passed to git as a revision.
 const ReviewMergeBase = Schema.String.check(
@@ -140,5 +141,9 @@ export const ReviewDiffPreviewResult = Schema.Struct({
 });
 export type ReviewDiffPreviewResult = typeof ReviewDiffPreviewResult.Type;
 
-export const ReviewDiffPreviewError = Schema.Union([VcsError, GitCommandError]);
+export const ReviewDiffPreviewError = Schema.Union([
+  VcsError,
+  GitCommandError,
+  WorkingCopyActionError,
+]);
 export type ReviewDiffPreviewError = typeof ReviewDiffPreviewError.Type;

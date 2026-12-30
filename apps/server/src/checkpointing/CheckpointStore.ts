@@ -16,6 +16,7 @@ import type {
 } from "../vcs/VcsDriver.ts";
 import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
+import * as WorkingCopyService from "../workingCopy/WorkingCopyService.ts";
 
 export type CaptureCheckpointInput = VcsCaptureCheckpointInput;
 
@@ -80,6 +81,9 @@ export class CheckpointStore extends Context.Service<
   {
     readonly isGitRepository: (cwd: string) => Effect.Effect<boolean, CheckpointStoreError>;
 
+    /** A folder Git does not own whose turns are compared all the same. */
+    readonly isWorkingCopy?: (cwd: string) => Effect.Effect<boolean, CheckpointStoreError>;
+
     readonly prepareProjectCheckpoint: (
       cwd: string,
     ) => Effect.Effect<void, never, ProjectStore.ProjectStoreV2>;
@@ -136,6 +140,10 @@ export class CheckpointStore extends Context.Service<
 /** @public */
 export const make = Effect.gen(function* () {
   const vcsRegistry = yield* VcsDriverRegistry.VcsDriverRegistry;
+  // Optional, so a layer that knows only Git needs no other version control.
+  const workingCopy = Option.getOrNull(
+    yield* Effect.serviceOption(WorkingCopyService.WorkingCopyService),
+  );
   const preparationPermit = yield* Semaphore.make(1);
 
   const prepareProjectCheckpoint = Effect.fn("CheckpointStore.prepareProjectCheckpoint")(
@@ -160,6 +168,10 @@ export const make = Effect.gen(function* () {
   const resolveCheckpoints = Effect.fn("CheckpointStore.resolveCheckpoints")(function* (
     cwd: string,
   ) {
+    if (workingCopy !== null && (yield* vcsRegistry.detect({ cwd })) === null) {
+      const checkpoints = yield* workingCopy.checkpoints(cwd);
+      if (checkpoints !== null) return checkpoints;
+    }
     const handle = yield* vcsRegistry.resolve({ cwd });
     return handle.driver.checkpoints satisfies VcsCheckpointOps;
   });
@@ -172,6 +184,11 @@ export const make = Effect.gen(function* () {
     const git = yield* vcsRegistry.get("git");
     return (yield* git.detectRepository(cwd)) !== null;
   });
+
+  const isWorkingCopy: NonNullable<CheckpointStore["Service"]["isWorkingCopy"]> = (cwd) =>
+    workingCopy === null
+      ? Effect.succeed(false)
+      : workingCopy.checkpoints(cwd).pipe(Effect.map((checkpoints) => checkpoints !== null));
 
   const captureCheckpoint: CheckpointStore["Service"]["captureCheckpoint"] = Effect.fn(
     "captureCheckpoint",
@@ -264,6 +281,7 @@ export const make = Effect.gen(function* () {
 
   return CheckpointStore.of({
     isGitRepository,
+    isWorkingCopy,
     prepareProjectCheckpoint,
     captureCheckpoint,
     resolveCleanHead,

@@ -311,6 +311,7 @@ import { assertCheckoutIdle } from "./git/sharedCheckoutGuard.ts";
 import { refreshPushedPullRequests } from "./git/refreshPushedPullRequests.ts";
 import { linkCreatedPullRequest } from "./git/linkCreatedPullRequest.ts";
 import * as ReviewService from "./review/ReviewService.ts";
+import * as WorkingCopyService from "./workingCopy/WorkingCopyService.ts";
 import * as ProjectEnrichmentService from "./project/ProjectEnrichmentService.ts";
 import * as ProjectService from "./project/ProjectService.ts";
 import { threadWorkspaceRoot } from "./project/threadWorkspaceRoot.ts";
@@ -3502,6 +3503,7 @@ const layerWsRpc = (
         const externalLauncher = yield* ExternalLauncher.ExternalLauncher;
         const gitWorkflow = yield* GitWorkflowService.GitWorkflowService;
         const review = yield* ReviewService.ReviewService;
+        const workingCopy = yield* WorkingCopyService.WorkingCopyService;
         const vcsProvisioning = yield* VcsProvisioningService.VcsProvisioningService;
         const vcsStatusBroadcaster = yield* VcsStatusBroadcaster.VcsStatusBroadcaster;
         const previewManager = yield* PreviewManager.PreviewManager;
@@ -5053,6 +5055,34 @@ const layerWsRpc = (
               .initRepository(input)
               .pipe(Effect.tap(() => refreshStatusForCwd(input.cwd))),
           [WS_METHODS.reviewGetBranchCommits]: (input) => review.getBranchCommits(input),
+          [WS_METHODS.workingCopyGetStatus]: (input) => workingCopy.getStatus(input),
+          [WS_METHODS.workingCopyGetFileDiff]: (input) => workingCopy.getFileDiff(input),
+          [WS_METHODS.workingCopyGetLineCounts]: (input) => workingCopy.getLineCounts(input),
+          [WS_METHODS.workingCopyUpdate]: (input) => workingCopy.update(input),
+          [WS_METHODS.workingCopyCommit]: (input) =>
+            workingCopy.commit(input).pipe(Effect.tap(() => refreshStatusForCwd(input.cwd))),
+          [WS_METHODS.workingCopyAdd]: (input) =>
+            workingCopy.add(input).pipe(Effect.tap(() => refreshStatusForCwd(input.cwd))),
+          [WS_METHODS.workingCopyRevert]: (input) =>
+            workingCopy.revert(input).pipe(Effect.tap(() => refreshStatusForCwd(input.cwd))),
+          [WS_METHODS.workingCopyGetProvider]: (input) => workingCopy.getProvider(input),
+          [WS_METHODS.workingCopyGetLog]: (input) => workingCopy.getLog(input),
+          [WS_METHODS.workingCopyGetRevisionFiles]: (input) => workingCopy.getRevisionFiles(input),
+          [WS_METHODS.workingCopyGetRevisionDiff]: (input) => workingCopy.getRevisionDiff(input),
+          [WS_METHODS.workingCopyResolve]: (input) =>
+            workingCopy.resolve(input).pipe(Effect.tap(() => refreshStatusForCwd(input.cwd))),
+          [WS_METHODS.workingCopyLock]: (input) => workingCopy.lock(input),
+          [WS_METHODS.workingCopyUnlock]: (input) => workingCopy.unlock(input),
+          [WS_METHODS.workingCopySetChangelist]: (input) => workingCopy.setChangelist(input),
+          [WS_METHODS.workingCopyAbortMerge]: (input) =>
+            workingCopy.abortMerge(input).pipe(Effect.tap(() => refreshStatusForCwd(input.cwd))),
+          [WS_METHODS.workingCopyGetStashes]: (input) => workingCopy.getStashes(input),
+          [WS_METHODS.workingCopyCreateStash]: (input) =>
+            workingCopy.createStash(input).pipe(Effect.tap(() => refreshStatusForCwd(input.cwd))),
+          [WS_METHODS.workingCopyStashAction]: (input) =>
+            workingCopy.stashAction(input).pipe(Effect.tap(() => refreshStatusForCwd(input.cwd))),
+          [WS_METHODS.workingCopySetStaged]: (input) =>
+            workingCopy.setStaged(input).pipe(Effect.tap(() => refreshStatusForCwd(input.cwd))),
           [WS_METHODS.reviewGetDiffFileContents]: (input) => review.getDiffFileContents(input),
           [WS_METHODS.previewOpen]: (input) => previewManager.open(input),
           [WS_METHODS.previewResize]: (input) => previewManager.resize(input),

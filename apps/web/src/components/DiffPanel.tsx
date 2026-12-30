@@ -132,6 +132,9 @@ import { serverEnvironment } from "../state/server";
 import { reviewEnvironment } from "../state/review";
 import { filesystemEnvironment } from "../state/filesystem";
 import { vcsEnvironment } from "../state/vcs";
+import { workingCopyChangesRevision } from "@t3tools/client-runtime/state/working-copy";
+import { workingCopyEnvironment } from "../state/workingCopy";
+import { useFolderProvider } from "./workingCopy/WorkingCopyThreadDetails";
 import { buildBaseRefChoices, filterBaseRefChoices } from "../lib/baseRefChoices";
 import { createGitDiffFileContentsLoader } from "../lib/diffFileContents";
 
@@ -377,7 +380,12 @@ export default function DiffPanel({
   const storedDiffSelection = useDiffPanelStore((state) =>
     selectThreadDiffPanelSelection(state, panelThreadRef),
   );
-  const threadFolderIsRepo = gitStatusData?.isRepo ?? true;
+  const threadFolderIsGit = gitStatusData?.isRepo ?? true;
+  const folderProvider = useFolderProvider(
+    activeThread?.environmentId ?? null,
+    threadFolderIsGit ? null : (activeCwd ?? null),
+  );
+  const threadFolderIsRepo = threadFolderIsGit || folderProvider.isSvn || folderProvider.isLoading;
   // The checkout the Git scopes read: the thread's folder, or a repository the thread changed.
   // A plain folder has no history of its own, so it starts on the latest one changed.
   const repositoryStructure = useQuietThreadProjection(
@@ -445,6 +453,9 @@ export default function DiffPanel({
     savedGitRepository ?? (threadFolderIsRepo ? null : (gitRepositories[0] ?? null));
   const gitCwd = gitRepositoryResolving ? null : (gitRepository?.cwd ?? activeCwd);
   const isGitRepo = threadFolderIsRepo || gitRepository !== null;
+  const readsSvn = folderProvider.isSvn && gitRepository === null;
+  // Trunk is what the other branches are compared with.
+  const svnHasBase = gitStatusData?.refName != null && !gitStatusData.isDefaultRef;
   const turnDiffSummaries = useThreadCheckpointSummaries(threadRef);
   const orderedTurnDiffSummaries = turnDiffSummaries.toSorted((left, right) => {
     if (left.checkpointTurnCount !== right.checkpointTurnCount) {
@@ -462,7 +473,7 @@ export default function DiffPanel({
   const rememberedBaseRef = useDiffPanelStore((state) =>
     selectThreadBranchBaseRef(state, panelThreadRef),
   );
-  const diffSelection: DiffPanelSelection =
+  const pickedDiffSelection: DiffPanelSelection =
     latestTurn !== undefined &&
     (storedDiffSelection.kind === "latest-turn" ||
       (turnDiffsOnly &&
@@ -472,6 +483,11 @@ export default function DiffPanel({
       : storedDiffSelection.kind === "latest-turn"
         ? { kind: "branch", baseRef: rememberedBaseRef }
         : storedDiffSelection;
+  // Without a branch to compare, an SVN folder's changes are the uncommitted ones.
+  const diffSelection: DiffPanelSelection =
+    readsSvn && !svnHasBase && pickedDiffSelection.kind === "branch"
+      ? { kind: "unstaged" }
+      : pickedDiffSelection;
   const toolCallSelection = diffSelection.kind === "tool-call" ? diffSelection : null;
   // Turn and git diffs name files from the repository root; a tool call's diff names them as
   // its provider recorded them, absolute or relative to the workspace.
@@ -647,8 +663,17 @@ export default function DiffPanel({
         })
       : null,
   );
-  const statusRevision =
-    selectedGitScope === "unstaged"
+  const svnLineCountsQuery = useEnvironmentQuery(
+    readsSvn && branchDiffPreviewInput && selectedCommitSha === null && activeThread && activeCwd
+      ? workingCopyEnvironment.lineCounts({
+          environmentId: activeThread.environmentId,
+          input: { cwd: activeCwd },
+        })
+      : null,
+  );
+  const statusRevision = readsSvn
+    ? workingCopyChangesRevision(gitStatusData?.refName, svnLineCountsQuery.data)
+    : selectedGitScope === "unstaged"
       ? workingTreeStatusRevision(gitCwdStatusQuery.data)
       : branchChangesStatusRevision(gitCwdStatusQuery.data);
   // Read under the workspace mutation id so mutations made while hidden still refetch on show.
@@ -1393,11 +1418,13 @@ export default function DiffPanel({
             <DropdownMenuRadioGroup value={selectedScopeValue} onValueChange={selectScopeValue}>
               {turnDiffsOnly ? null : (
                 <>
-                  <DropdownMenuRadioItem value="branch" closeOnClick>
-                    <span>
-                      <T>Changes</T>
-                    </span>
-                  </DropdownMenuRadioItem>
+                  {readsSvn && !svnHasBase ? null : (
+                    <DropdownMenuRadioItem value="branch" closeOnClick>
+                      <span>
+                        <T>Changes</T>
+                      </span>
+                    </DropdownMenuRadioItem>
+                  )}
                   <DropdownMenuRadioItem value="unstaged" closeOnClick>
                     <span>
                       <T>Uncommitted</T>

@@ -21,6 +21,11 @@ export interface VcsCaptureCheckpointInput {
   readonly previousCheckpointRef?: CheckpointRef;
   /** Folders below `cwd` (relative, `/`-separated) that other checkpoints own, such as nested clones. */
   readonly excludePaths?: ReadonlyArray<string>;
+  /**
+   * What the turn's commands printed. SVN tells a commit from an update only there: once the folder
+   * is updated, both look the same on disk.
+   */
+  readonly commandOutputs?: Effect.Effect<ReadonlyArray<string>>;
   /** A slow first add can prepare blobs for a future snapshot without publishing a checkpoint. */
   readonly onStagingTimeout?: (prepare: Effect.Effect<void, VcsError>) => void;
 }

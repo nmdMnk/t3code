@@ -1,4 +1,4 @@
-import { T, useMessages } from "gt-react";
+import { msg, T, useMessages } from "gt-react";
 import {
   getClientSettings,
   updateClientSettings,
@@ -16,7 +16,12 @@ import {
 } from "./threadDetailsItems";
 
 /** Menu body that shows and hides thread details items. The card's context menu and Settings share it. */
-export function ThreadDetailsItemsMenuItems() {
+export function ThreadDetailsItemsMenuItems({
+  isSvn,
+}: {
+  /** Absent in Settings, which apply to every project. */
+  readonly isSvn?: boolean;
+}) {
   const visibility = useClientSettings(resolveThreadDetailsVisibility);
   const order = useClientSettings(resolveThreadDetailsOrder);
   const m = useMessages();
@@ -36,7 +41,13 @@ export function ThreadDetailsItemsMenuItems() {
               })
             }
           >
-            {m(item.label)}
+            {m(
+              item.id !== "gitActions" || isSvn === false
+                ? item.label
+                : isSvn
+                  ? msg("SVN actions")
+                  : msg("Git / SVN actions"),
+            )}
           </MenuCheckboxItem>
         ))}
       </MenuGroup>

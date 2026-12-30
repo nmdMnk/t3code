@@ -199,6 +199,37 @@ import {
   ReviewDiffPreviewInput,
   ReviewDiffPreviewResult,
 } from "./review.ts";
+import {
+  WorkingCopyCommitInput,
+  WorkingCopyCommitResult,
+  WorkingCopyError,
+  WorkingCopyFileDiffInput,
+  WorkingCopyLineCounts,
+  WorkingCopyLineCountsInput,
+  WorkingCopyFileDiffResult,
+  WorkingCopyLogInput,
+  WorkingCopyLogResult,
+  WorkingCopyPathsInput,
+  WorkingCopyProviderInput,
+  WorkingCopyProviderResult,
+  WorkingCopyResolveInput,
+  WorkingCopyRevisionDiffInput,
+  WorkingCopyRevisionFilesInput,
+  WorkingCopyRevisionFilesResult,
+  WorkingCopySetChangelistInput,
+  WorkingCopyAbortMergeInput,
+  WorkingCopyLockInput,
+  WorkingCopyCreateStashInput,
+  WorkingCopySetStagedInput,
+  WorkingCopyStashesInput,
+  WorkingCopyStashesResult,
+  WorkingCopyStatusInput,
+  WorkingCopyStatusResult,
+  WorkingCopyUpdateInput,
+  WorkingCopyUpdateResult,
+  WorkingCopyStashActionInput,
+  WorkingCopyStashActionResult,
+} from "./workingCopy.ts";
 import { KeybindingsConfigError } from "./keybindings.ts";
 import { OrchestrationSearchThreadsError } from "./threadSearch.ts";
 import {
@@ -618,6 +649,27 @@ export const WS_METHODS = {
   reviewGetBranchCommits: "review.getBranchCommits",
   reviewGetDiffPreview: "review.getDiffPreview",
   reviewGetDiffFileContents: "review.getDiffFileContents",
+
+  workingCopyGetStatus: "workingCopy.getStatus",
+  workingCopyGetFileDiff: "workingCopy.getFileDiff",
+  workingCopyGetLineCounts: "workingCopy.getLineCounts",
+  workingCopyUpdate: "workingCopy.update",
+  workingCopyCommit: "workingCopy.commit",
+  workingCopyAdd: "workingCopy.add",
+  workingCopyRevert: "workingCopy.revert",
+  workingCopyGetProvider: "workingCopy.getProvider",
+  workingCopyGetLog: "workingCopy.getLog",
+  workingCopyGetRevisionFiles: "workingCopy.getRevisionFiles",
+  workingCopyGetRevisionDiff: "workingCopy.getRevisionDiff",
+  workingCopyResolve: "workingCopy.resolve",
+  workingCopyLock: "workingCopy.lock",
+  workingCopyUnlock: "workingCopy.unlock",
+  workingCopySetChangelist: "workingCopy.setChangelist",
+  workingCopySetStaged: "workingCopy.setStaged",
+  workingCopyAbortMerge: "workingCopy.abortMerge",
+  workingCopyGetStashes: "workingCopy.getStashes",
+  workingCopyCreateStash: "workingCopy.createStash",
+  workingCopyStashAction: "workingCopy.stashAction",
 
   terminalOpen: "terminal.open",
   terminalAttach: "terminal.attach",
@@ -2206,6 +2258,117 @@ const WsReviewGetDiffFileContentsRpc = Rpc.make(WS_METHODS.reviewGetDiffFileCont
   error: Schema.Union([ReviewDiffPreviewError, EnvironmentAuthorizationError]),
 });
 
+const WsWorkingCopyGetStatusRpc = Rpc.make(WS_METHODS.workingCopyGetStatus, {
+  payload: WorkingCopyStatusInput,
+  success: WorkingCopyStatusResult,
+  error: Schema.Union([WorkingCopyError, EnvironmentAuthorizationError]),
+});
+
+const WsWorkingCopyGetFileDiffRpc = Rpc.make(WS_METHODS.workingCopyGetFileDiff, {
+  payload: WorkingCopyFileDiffInput,
+  success: WorkingCopyFileDiffResult,
+  error: Schema.Union([WorkingCopyError, EnvironmentAuthorizationError]),
+});
+
+const WsWorkingCopyGetLineCountsRpc = Rpc.make(WS_METHODS.workingCopyGetLineCounts, {
+  payload: WorkingCopyLineCountsInput,
+  success: WorkingCopyLineCounts,
+  error: Schema.Union([WorkingCopyError, EnvironmentAuthorizationError]),
+});
+
+const WsWorkingCopyUpdateRpc = Rpc.make(WS_METHODS.workingCopyUpdate, {
+  payload: WorkingCopyUpdateInput,
+  success: WorkingCopyUpdateResult,
+  error: Schema.Union([WorkingCopyError, EnvironmentAuthorizationError]),
+});
+
+const WsWorkingCopyCommitRpc = Rpc.make(WS_METHODS.workingCopyCommit, {
+  payload: WorkingCopyCommitInput,
+  success: WorkingCopyCommitResult,
+  error: Schema.Union([WorkingCopyError, EnvironmentAuthorizationError]),
+});
+
+const WsWorkingCopyAddRpc = Rpc.make(WS_METHODS.workingCopyAdd, {
+  payload: WorkingCopyPathsInput,
+  error: Schema.Union([WorkingCopyError, EnvironmentAuthorizationError]),
+});
+
+const WsWorkingCopyRevertRpc = Rpc.make(WS_METHODS.workingCopyRevert, {
+  payload: WorkingCopyPathsInput,
+  error: Schema.Union([WorkingCopyError, EnvironmentAuthorizationError]),
+});
+
+const WsWorkingCopyGetProviderRpc = Rpc.make(WS_METHODS.workingCopyGetProvider, {
+  payload: WorkingCopyProviderInput,
+  success: WorkingCopyProviderResult,
+  error: Schema.Union([WorkingCopyError, EnvironmentAuthorizationError]),
+});
+
+const WsWorkingCopyGetLogRpc = Rpc.make(WS_METHODS.workingCopyGetLog, {
+  payload: WorkingCopyLogInput,
+  success: WorkingCopyLogResult,
+  error: Schema.Union([WorkingCopyError, EnvironmentAuthorizationError]),
+});
+
+const WsWorkingCopyGetRevisionFilesRpc = Rpc.make(WS_METHODS.workingCopyGetRevisionFiles, {
+  payload: WorkingCopyRevisionFilesInput,
+  success: WorkingCopyRevisionFilesResult,
+  error: Schema.Union([WorkingCopyError, EnvironmentAuthorizationError]),
+});
+
+const WsWorkingCopyGetRevisionDiffRpc = Rpc.make(WS_METHODS.workingCopyGetRevisionDiff, {
+  payload: WorkingCopyRevisionDiffInput,
+  success: WorkingCopyFileDiffResult,
+  error: Schema.Union([WorkingCopyError, EnvironmentAuthorizationError]),
+});
+
+const WsWorkingCopyResolveRpc = Rpc.make(WS_METHODS.workingCopyResolve, {
+  payload: WorkingCopyResolveInput,
+  error: Schema.Union([WorkingCopyError, EnvironmentAuthorizationError]),
+});
+
+const WsWorkingCopyLockRpc = Rpc.make(WS_METHODS.workingCopyLock, {
+  payload: WorkingCopyLockInput,
+  error: Schema.Union([WorkingCopyError, EnvironmentAuthorizationError]),
+});
+
+const WsWorkingCopyUnlockRpc = Rpc.make(WS_METHODS.workingCopyUnlock, {
+  payload: WorkingCopyPathsInput,
+  error: Schema.Union([WorkingCopyError, EnvironmentAuthorizationError]),
+});
+
+const WsWorkingCopySetChangelistRpc = Rpc.make(WS_METHODS.workingCopySetChangelist, {
+  payload: WorkingCopySetChangelistInput,
+  error: Schema.Union([WorkingCopyError, EnvironmentAuthorizationError]),
+});
+
+const WsWorkingCopyAbortMergeRpc = Rpc.make(WS_METHODS.workingCopyAbortMerge, {
+  payload: WorkingCopyAbortMergeInput,
+  error: Schema.Union([WorkingCopyError, EnvironmentAuthorizationError]),
+});
+
+const WsWorkingCopyGetStashesRpc = Rpc.make(WS_METHODS.workingCopyGetStashes, {
+  payload: WorkingCopyStashesInput,
+  success: WorkingCopyStashesResult,
+  error: Schema.Union([WorkingCopyError, EnvironmentAuthorizationError]),
+});
+
+const WsWorkingCopyCreateStashRpc = Rpc.make(WS_METHODS.workingCopyCreateStash, {
+  payload: WorkingCopyCreateStashInput,
+  error: Schema.Union([WorkingCopyError, EnvironmentAuthorizationError]),
+});
+
+const WsWorkingCopyStashActionRpc = Rpc.make(WS_METHODS.workingCopyStashAction, {
+  payload: WorkingCopyStashActionInput,
+  success: WorkingCopyStashActionResult,
+  error: Schema.Union([WorkingCopyError, EnvironmentAuthorizationError]),
+});
+
+const WsWorkingCopySetStagedRpc = Rpc.make(WS_METHODS.workingCopySetStaged, {
+  payload: WorkingCopySetStagedInput,
+  error: Schema.Union([WorkingCopyError, EnvironmentAuthorizationError]),
+});
+
 const WsTerminalOpenRpc = Rpc.make(WS_METHODS.terminalOpen, {
   payload: TerminalOpenInput,
   success: TerminalSessionSnapshot,
@@ -3030,6 +3193,26 @@ export const WsRpcGroup = RpcGroup.make(
   WsReviewGetBranchCommitsRpc,
   WsReviewGetDiffPreviewRpc,
   WsReviewGetDiffFileContentsRpc,
+  WsWorkingCopyGetStatusRpc,
+  WsWorkingCopyGetFileDiffRpc,
+  WsWorkingCopyGetLineCountsRpc,
+  WsWorkingCopyUpdateRpc,
+  WsWorkingCopyCommitRpc,
+  WsWorkingCopyAddRpc,
+  WsWorkingCopyRevertRpc,
+  WsWorkingCopyGetProviderRpc,
+  WsWorkingCopyGetLogRpc,
+  WsWorkingCopyGetRevisionFilesRpc,
+  WsWorkingCopyGetRevisionDiffRpc,
+  WsWorkingCopyResolveRpc,
+  WsWorkingCopyLockRpc,
+  WsWorkingCopyUnlockRpc,
+  WsWorkingCopySetChangelistRpc,
+  WsWorkingCopySetStagedRpc,
+  WsWorkingCopyAbortMergeRpc,
+  WsWorkingCopyGetStashesRpc,
+  WsWorkingCopyCreateStashRpc,
+  WsWorkingCopyStashActionRpc,
   WsTerminalOpenRpc,
   WsTerminalAttachRpc,
   WsTerminalObserveRpc,

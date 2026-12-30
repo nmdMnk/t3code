@@ -68,6 +68,7 @@ import { forkParked } from "./serverActivation.ts";
 import * as Settings from "./serverSettings.ts";
 import * as TerminalManager from "./terminal/Manager.ts";
 import { isFilesystemRoot, managedWorktreesDirectories } from "./worktreesDirectory.ts";
+import { removeSvnCheckpoints } from "./workingCopy/WorkingCopyCheckpoints.ts";
 import * as CheckpointCaptureIndex from "./vcs/checkpointCaptureIndex.ts";
 import * as GitVcsDriver from "./vcs/GitVcsDriver.ts";
 import { isNonRepositoryGitStderr } from "./vcs/GitVcsDriverCore.ts";
@@ -3132,6 +3133,20 @@ const make = Effect.gen(function* () {
         ),
       );
     }
+    yield* withOwnerLocks(
+      [...rows],
+      Effect.flatMap(stillEligible, (current) =>
+        removeSvnCheckpoints(
+          config.stateDir,
+          [...ownerByPrefix].flatMap(([prefix, owner]) =>
+            current.has(owner.threadId) ? [prefix] : [],
+          ),
+        ).pipe(
+          Effect.provideService(FileSystem.FileSystem, fs),
+          Effect.provideService(Path.Path, path),
+        ),
+      ),
+    ).pipe(Effect.catch((cause) => Effect.logWarning("SVN checkpoint cleanup failed", { cause })));
     for (const [commonDir, { cwd, prefixes, scopeIds }] of repositories) {
       // Small sets of deleted scopes need not enumerate active threads' refs.
       // For large sets, retain the single broad query rather than spawning

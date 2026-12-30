@@ -586,6 +586,9 @@ export function useSettingsRestore(onRestored?: () => void) {
       ? [gt`Diff whitespace changes`]
       : []),
     ...(settings.diffLayout !== DEFAULT_UNIFIED_SETTINGS.diffLayout ? [gt`Diff layout`] : []),
+    ...(settings.changesOpenTarget !== DEFAULT_UNIFIED_SETTINGS.changesOpenTarget
+      ? [gt`Open Changes in`]
+      : []),
     ...(settings.proactivePanelsEnabled !== DEFAULT_UNIFIED_SETTINGS.proactivePanelsEnabled
       ? [gt`Open subagents, pull requests, and changes panels proactively`]
       : []),
@@ -743,6 +746,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       diffFilesCollapsed: DEFAULT_UNIFIED_SETTINGS.diffFilesCollapsed,
       diffIgnoreWhitespace: DEFAULT_UNIFIED_SETTINGS.diffIgnoreWhitespace,
       diffLayout: DEFAULT_UNIFIED_SETTINGS.diffLayout,
+      changesOpenTarget: DEFAULT_UNIFIED_SETTINGS.changesOpenTarget,
       proactivePanelsEnabled: DEFAULT_UNIFIED_SETTINGS.proactivePanelsEnabled,
       showSkillsInSlashMenu: DEFAULT_UNIFIED_SETTINGS.showSkillsInSlashMenu,
       composerRichTextEnabled: DEFAULT_UNIFIED_SETTINGS.composerRichTextEnabled,
@@ -1978,6 +1982,46 @@ export function DiffsSettingsPanel() {
                 </SelectItem>
                 <SelectItem hideIndicator value="collapsed">
                   <T>Collapsed</T>
+                </SelectItem>
+              </SelectPopup>
+            </Select>
+          }
+        />
+        <SettingsRow
+          {...setting("changes-open-target")}
+          description={gt`Choose what the Changes row in thread details opens.`}
+          resetAction={
+            settings.changesOpenTarget !== DEFAULT_UNIFIED_SETTINGS.changesOpenTarget ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset where Changes opens to default`}
+                onClick={() =>
+                  updateSettings({
+                    changesOpenTarget: DEFAULT_UNIFIED_SETTINGS.changesOpenTarget,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Select
+              value={settings.changesOpenTarget}
+              onValueChange={(value) => {
+                if (value === "diff" || value === "source-control") {
+                  updateSettings({ changesOpenTarget: value });
+                }
+              }}
+            >
+              <SelectTrigger size="sm" className="w-full sm:w-40" aria-label={gt`Open Changes in`}>
+                <SelectValue>
+                  {settings.changesOpenTarget === "diff" ? gt`Diff` : gt`Source control`}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectPopup align="end" alignItemWithTrigger={false}>
+                <SelectItem hideIndicator value="diff">
+                  <T>Diff</T>
+                </SelectItem>
+                <SelectItem hideIndicator value="source-control">
+                  <T>Source control</T>
                 </SelectItem>
               </SelectPopup>
             </Select>

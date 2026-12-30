@@ -978,6 +978,12 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("stacked split side by side unified inline view")],
   },
   {
+    id: "changes-open-target",
+    title: msg("Open Changes in"),
+    to: "/settings/diffs",
+    searchTerms: [msg("git svn source control panel diff commit")],
+  },
+  {
     id: "proactive-panels",
     title: msg("Open subagents, pull requests, and changes panels proactively"),
     to: "/settings/diffs",

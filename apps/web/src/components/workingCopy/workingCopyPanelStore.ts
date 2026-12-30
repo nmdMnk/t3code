@@ -1,5 +1,9 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { create } from "zustand";
+import { createJSONStorage, persist } from "zustand/middleware";
+
+import { resolveStorage } from "~/lib/storage";
+import { DEFAULT_GRAPH_SHARE } from "./WorkingCopySection";
 
 /** What the user set up for one working copy. It outlives the panel, which closes with its tab. */
 interface WorkingCopyDraft {
@@ -14,9 +18,36 @@ const EMPTY_DRAFT: WorkingCopyDraft = { message: "", choices: new Map(), collaps
 
 interface WorkingCopyPanelState {
   readonly drafts: Readonly<Record<string, WorkingCopyDraft>>;
+  readonly treeView: boolean;
+  readonly changesOpen: boolean;
+  readonly graphOpen: boolean;
+  /** The graph's part of the height when both halves are open. */
+  readonly graphShare: number;
 }
 
-const useWorkingCopyPanelStore = create<WorkingCopyPanelState>()(() => ({ drafts: {} }));
+const useWorkingCopyPanelStore = create<WorkingCopyPanelState>()(
+  persist<WorkingCopyPanelState, [], [], Omit<WorkingCopyPanelState, "drafts">>(
+    () => ({
+      drafts: {},
+      treeView: false,
+      changesOpen: true,
+      graphOpen: true,
+      graphShare: DEFAULT_GRAPH_SHARE,
+    }),
+    {
+      name: "t3code:working-copy-panel:v1",
+      storage: createJSONStorage(() =>
+        resolveStorage(typeof window !== "undefined" ? window.localStorage : undefined),
+      ),
+      partialize: ({ treeView, changesOpen, graphOpen, graphShare }) => ({
+        treeView,
+        changesOpen,
+        graphOpen,
+        graphShare,
+      }),
+    },
+  ),
+);
 
 export function useWorkingCopyDraft(environmentId: EnvironmentId, cwd: string) {
   const key = JSON.stringify([environmentId, cwd]);
@@ -41,4 +72,15 @@ export function useWorkingCopyDraft(environmentId: EnvironmentId, cwd: string) {
       }),
     clearCommit: () => change(() => ({ message: "", choices: EMPTY_DRAFT.choices })),
   };
+}
+
+const setPanelView = (view: Partial<Omit<WorkingCopyPanelState, "drafts">>) =>
+  useWorkingCopyPanelStore.setState(view);
+
+export function useWorkingCopyPanelView() {
+  const treeView = useWorkingCopyPanelStore((state) => state.treeView);
+  const changesOpen = useWorkingCopyPanelStore((state) => state.changesOpen);
+  const graphOpen = useWorkingCopyPanelStore((state) => state.graphOpen);
+  const graphShare = useWorkingCopyPanelStore((state) => state.graphShare);
+  return { treeView, changesOpen, graphOpen, graphShare, set: setPanelView };
 }

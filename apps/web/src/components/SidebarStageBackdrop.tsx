@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentIdentificationMode } from "@t3tools/contracts/settings";
+import { FORK_STAGE_LABEL } from "@t3tools/shared/forkIdentity";
 import { useId } from "react";
 
 import { APP_STAGE_LABEL } from "../branding";
@@ -7,7 +8,7 @@ import { resolveServerBackedAppStageLabel } from "../branding.logic";
 import { primaryServerConfigAtom } from "../state/server";
 
 export type SidebarStageBackdropVariant = "nightly" | "dev";
-export type EnvironmentIdentificationPillLabel = "Dev" | "Nightly";
+export type EnvironmentIdentificationPillLabel = "Dev" | "Nightly" | typeof FORK_STAGE_LABEL;
 
 const STAGE_BACKDROP_VIEW_BOX = "0 0 8192 96";
 
@@ -32,6 +33,7 @@ export function resolveEnvironmentIdentificationPillLabel(
   if (normalized === "dev") return "Dev";
   // oxlint-disable-next-line t3code/no-untranslated-copy -- release channel names
   if (normalized === "nightly") return "Nightly";
+  if (normalized === FORK_STAGE_LABEL.toLowerCase()) return FORK_STAGE_LABEL;
   return null;
 }
 

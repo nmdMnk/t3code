@@ -1,3 +1,5 @@
+import { FORK_STAGE_LABEL } from "@t3tools/shared/forkIdentity";
+
 const NIGHTLY_SERVER_VERSION_PATTERN = /^[^-+]+-(?:nightly|preview)\.\d{8}\.\d+$/;
 
 export function formatAppDisplayName(input: {
@@ -22,10 +24,9 @@ export function resolveWebAppStageLabel(input: {
   readonly hostedAppChannel: string | null | undefined;
   readonly development: boolean;
 }): string {
-  return (
-    // oxlint-disable-next-line t3code/no-untranslated-copy -- release channel name, part of the product name
-    resolveHostedAppChannelLabel(input.hostedAppChannel) ?? (input.development ? "Dev" : "Beta")
-  );
+  const channelLabel = resolveHostedAppChannelLabel(input.hostedAppChannel);
+  // oxlint-disable-next-line t3code/no-untranslated-copy -- release channel name, part of the product name
+  return channelLabel ?? (input.development ? "Dev" : FORK_STAGE_LABEL);
 }
 
 export function resolveServerBackedAppStageLabel(input: {

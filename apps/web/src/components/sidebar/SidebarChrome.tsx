@@ -45,6 +45,7 @@ import {
 import { readPullRequestListPreferences } from "../pullRequest/pullRequestListPreferences";
 import { readIssueListPreferences } from "../issue/issueListPreferences";
 import { IssueGlyph } from "../issue/issuePresentation";
+import { FORK_STAGE_LABEL } from "@t3tools/shared/forkIdentity";
 import { isSidebarUtilityPage, useNavigateToMainApp } from "./mainAppLocation";
 import { SidebarThreadUndoNotice } from "./SidebarThreadUndoNotice";
 import { SidebarHostPressureWarning } from "./SidebarHostPressureWarning";
@@ -67,7 +68,8 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
     environmentIdentificationMode,
   );
   const pillLabel =
-    environmentIdentificationMode === "pill"
+    // The trademark policy needs the unofficial label visible whatever the user picked.
+    environmentIdentificationMode === "pill" || stageLabel === FORK_STAGE_LABEL
       ? resolveEnvironmentIdentificationPillLabel(stageLabel)
       : null;
 

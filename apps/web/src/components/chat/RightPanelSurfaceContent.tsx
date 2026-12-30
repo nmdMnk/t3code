@@ -45,6 +45,7 @@ const PreviewPanel = lazyPanel(async () => ({
   default: (await import("../preview/PreviewPanel")).PreviewPanel,
 }));
 const DiffPanel = lazyPanel(() => import("../DiffPanel"));
+const WorkingCopyPanel = lazyPanel(() => import("../workingCopy/WorkingCopyPanel"));
 const DevicePanel = lazyPanel(async () => ({
   default: (await import("../device/DevicePanel")).DevicePanel,
 }));
@@ -398,6 +399,18 @@ function SelectedSurface(props: RightPanelSurfaceContentProps) {
                 ...(host ? { host } : {}),
               });
             }}
+          />
+        </Suspense>
+      );
+    case "working-copy":
+      return (
+        <Suspense fallback={null}>
+          <WorkingCopyPanel
+            key={`${props.environmentId}:${props.files.workspaceRoot ?? ""}`}
+            environmentId={props.environmentId}
+            cwd={props.files.workspaceRoot ?? null}
+            workspaceRevision={props.workspaceRevision}
+            onOpenFile={(relativePath) => props.files.onOpenFile(relativePath)}
           />
         </Suspense>
       );

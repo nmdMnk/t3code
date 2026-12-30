@@ -64,6 +64,7 @@ import {
   AppWindowIcon,
   ArrowLeftIcon,
   BotIcon,
+  FilePenLineIcon,
   BugIcon,
   ChartNoAxesColumnIcon,
   GiftIcon,
@@ -1869,6 +1870,16 @@ function OpenCommandPaletteDialog(props: {
       activeThread.pendingBackgroundTasks.some((task) => task.kind === "subagent") ||
       (activeThread.runningSubagentCount ?? 0) > 0 ||
       activeThreadHasSubagents;
+    actionItems.push({
+      kind: "action",
+      value: "action:open-thread-working-copy",
+      searchTerms: ["source control", "svn", "subversion", "working copy", "changes", "diff"],
+      title: gt`Show source control`,
+      icon: <FilePenLineIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        useRightPanelStore.getState().open(threadRef, "working-copy");
+      },
+    });
     actionItems.push({
       kind: "action",
       value: "action:open-thread-subagents",

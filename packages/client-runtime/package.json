@@ -200,6 +200,7 @@
     "./state/subagentRuntime": "./src/state/subagentRuntime.ts",
     "./state/thread-sort": "./src/state/threadSort.ts",
     "./state/thread-inbox": "./src/state/threadInbox.ts",
+    "./state/revision-graph": "./src/state/revisionGraph.ts",
     "./state/working-copy": "./src/state/workingCopy.ts",
     "./state/workspace": "./src/state/workspace.ts",
     "./icon-search": "./src/iconSearch.ts",

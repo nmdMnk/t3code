@@ -338,7 +338,7 @@ describe("azureCliInvocation", () => {
 
   it.effect("runs the install's interpreter in UTF-8 mode", () =>
     Effect.gen(function* () {
-      const { batchArgs, ...invocation } = yield* invocationFor(msi);
+      const { batchArgs, patAccountArgs, ...invocation } = yield* invocationFor(msi);
       assert.deepStrictEqual(invocation, {
         command: msi.interpreter,
         args: ["-X", "utf8", "-IBm", "azure.cli"],
@@ -346,6 +346,7 @@ describe("azureCliInvocation", () => {
       });
       // The batch runs in the same isolated UTF-8 interpreter, so the checkout is never on its path.
       assert.deepStrictEqual(batchArgs?.slice(0, 4), ["-X", "utf8", "-IB", "-c"]);
+      assert.deepStrictEqual(patAccountArgs?.slice(0, 4), ["-X", "utf8", "-IB", "-c"]);
     }),
   );
 });

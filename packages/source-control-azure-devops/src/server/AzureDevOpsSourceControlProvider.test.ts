@@ -3,6 +3,8 @@ import { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
 import type * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
 import * as TestSourceControlHost from "@t3tools/source-control-testing/TestSourceControlHost";
 import { processOutput } from "@t3tools/source-control-testing/TestSourceControlHost";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import { SpawnExecutableResolution } from "@t3tools/shared/shell";
 import { assert, it, vi } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -11,6 +13,8 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as AzureDevOpsCli from "./AzureDevOpsCli.ts";
 import * as AzureDevOpsSourceControlProvider from "./AzureDevOpsSourceControlProvider.ts";
+import { AzureCliInstallLocation } from "./azureCliLauncher.ts";
+import { PAT_ACCOUNT_SCRIPT } from "./azureDevOpsPatAccount.ts";
 
 const { parseAuth } = AzureDevOpsSourceControlProvider.discovery;
 
@@ -31,6 +35,64 @@ it("reads the signed-in Azure account and says when az is signed out", () => {
     "unauthenticated",
   );
   assert.strictEqual(parseAuth(processOutput("\n")).status, "unknown");
+});
+
+it.effect("finds an `az devops login` when az itself is signed out", () => {
+  const signedOut = processOutput("", {
+    stderr: "Please run 'az login' to setup account.\n",
+    exitCode: ChildProcessSpawner.ExitCode(1),
+  });
+  let account = signedOut;
+  let pat = "";
+  const organizations: Array<string | undefined> = [];
+  const run: SourceControlHost.SourceControlHost["Service"]["process"]["run"] = (input) => {
+    if (input.command === "git") {
+      const url = "https://acme.visualstudio.com/platform/_git/web";
+      return Effect.succeed(processOutput(`origin\t${url} (fetch)\norigin\t${url} (push)\n`));
+    }
+    if (input.args.includes(PAT_ACCOUNT_SCRIPT)) {
+      organizations.push(input.args.at(-1));
+      return Effect.succeed(processOutput(`a warning\r\n${pat}\r\n`));
+    }
+    return Effect.succeed(
+      input.args.includes("account") ? account : processOutput("azure-cli: 2.86.0\n"),
+    );
+  };
+  const windows = Layer.mergeAll(
+    TestSourceControlHost.layer({ process: { run } }),
+    Layer.succeed(HostProcess.Platform, "win32"),
+    Layer.succeed(HostProcess.Environment, { PATH: "C:\\tools" }),
+    Layer.succeed(SpawnExecutableResolution, async () => "C:\\CLI2\\wbin\\az.cmd"),
+    Layer.succeed(AzureCliInstallLocation, () => ({
+      interpreter: "C:\\CLI2\\python.exe",
+      installer: "MSI" as const,
+    })),
+  );
+  return Effect.gen(function* () {
+    const { probe } = yield* AzureDevOpsSourceControlProvider.makeDiscovery;
+    for (const [answer, status, name] of [
+      ['{"status":"signed-in","account":"pat@acme.dev"}', "authenticated", "pat@acme.dev"],
+      ['{"status":"signed-out"}', "unauthenticated", undefined],
+      ['{"status":"rejected"}', "unauthenticated", undefined],
+      ['{"status":"extension-missing"}', "unauthenticated", undefined],
+      ['{"status":"organization-unknown"}', "unknown", undefined],
+      ['{"status":"unverified"}', "unknown", undefined],
+      ["Traceback (most recent call last):", "unknown", undefined],
+    ] as const) {
+      pat = answer;
+      const { auth } = yield* probe("/repo");
+      assert.strictEqual(auth.status, status, answer);
+      assert.strictEqual(Option.getOrUndefined(auth.account), name, answer);
+    }
+    assert.deepStrictEqual([...new Set(organizations)], ["https://acme.visualstudio.com"]);
+
+    // A working `az login` wins, without asking the extension.
+    const asked = organizations.length;
+    account = processOutput("aad@acme.dev\n");
+    const { auth } = yield* probe("/repo");
+    assert.deepStrictEqual(auth.account, Option.some("aad@acme.dev"));
+    assert.strictEqual(organizations.length, asked);
+  }).pipe(Effect.provide(AzureDevOpsCli.layer.pipe(Layer.provideMerge(windows))));
 });
 
 it.effect("names the remote's repository when reading the default branch", () => {

@@ -22,6 +22,11 @@ import {
   decodeAzureDevOpsPullRequestListJson,
   type NormalizedAzureDevOpsPullRequestRecord,
 } from "./azureDevOpsPullRequests.ts";
+import {
+  parsePatAccount,
+  PAT_ACCOUNT_SCRIPT,
+  type AzureDevOpsPatAccount,
+} from "./azureDevOpsPatAccount.ts";
 import * as SourceControlProvider from "@t3tools/source-control-core/server/SourceControlProvider";
 
 // Endpoint security that scans each of the ~800 files az opens can make it take a minute to start.
@@ -245,6 +250,14 @@ export class AzureDevOpsCli extends Context.Service<
         AzureDevOpsCliError
       >;
     }>;
+
+    /**
+     * The account behind `az devops login`, for the organization of `cwd`'s Azure remote, or else
+     * az's own. Null where the interpreter is not known, so the extension cannot be asked.
+     */
+    readonly patAccount: (input: {
+      readonly cwd: string;
+    }) => Effect.Effect<AzureDevOpsPatAccount | null>;
 
     readonly listPullRequests: (input: {
       readonly cwd: string;
@@ -513,6 +526,8 @@ export interface AzureCliInvocation {
   readonly env?: NodeJS.ProcessEnv;
   /** Arguments that run `BATCH_SCRIPT` in the same interpreter; absent where only the launcher is known. */
   readonly batchArgs?: ReadonlyArray<string>;
+  /** As `batchArgs`, for `PAT_ACCOUNT_SCRIPT`. */
+  readonly patAccountArgs?: ReadonlyArray<string>;
 }
 
 /**
@@ -582,6 +597,7 @@ export const azureCliInvocation = Effect.fn("AzureDevOpsCli.invocation")(functio
         // What the launcher sets before running this same interpreter.
         env: { AZ_INSTALLER: install.installer },
         batchArgs: ["-X", "utf8", "-IB", "-c", BATCH_SCRIPT],
+        patAccountArgs: ["-X", "utf8", "-IB", "-c", PAT_ACCOUNT_SCRIPT],
       } satisfies AzureCliInvocation);
 });
 
@@ -599,39 +615,62 @@ export const make = Effect.gen(function* () {
   const { process } = yield* SourceControlHost.SourceControlHost;
   const invocation = yield* azureCliInvocation();
 
+  const checkoutRemoteUrl = (input: { readonly cwd: string; readonly timeoutMs?: number }) =>
+    process
+      .run({
+        operation: "AzureDevOpsCli.resolveScope",
+        command: "git",
+        args: ["remote", "-v"],
+        cwd: input.cwd,
+        env: {
+          GIT_DIR: undefined,
+          GIT_WORK_TREE: undefined,
+          GIT_COMMON_DIR: undefined,
+          GIT_INDEX_FILE: undefined,
+          GIT_OBJECT_DIRECTORY: undefined,
+          GIT_ALTERNATE_OBJECT_DIRECTORIES: undefined,
+        },
+        timeoutMs: input.timeoutMs ?? AZ_TIMEOUT_MS,
+        maxOutputBytes: 64 * 1024,
+        allowNonZeroExit: true,
+      })
+      .pipe(
+        Effect.map((remotes) =>
+          remotes.exitCode === 0 && !remotes.stdoutTruncated && !remotes.stdoutInvalidUtf8
+            ? primaryRemoteUrl(remotes.stdout)
+            : null,
+        ),
+        Effect.orElseSucceed(() => null),
+      );
+
+  const patAccount: AzureDevOpsCli["Service"]["patAccount"] = Effect.fn(
+    "AzureDevOpsCli.patAccount",
+  )(function* (input) {
+    const { patAccountArgs } = invocation;
+    if (patAccountArgs === undefined) return null;
+    const remoteUrl = yield* checkoutRemoteUrl(input);
+    const scope = remoteUrl === null ? null : scopeFromRemoteUrl(remoteUrl);
+    return yield* process
+      .run({
+        operation: "AzureDevOpsCli.patAccount",
+        command: invocation.command,
+        args: [...patAccountArgs, scope?.organization ?? ""],
+        cwd: input.cwd,
+        ...(invocation.env === undefined ? {} : { env: invocation.env }),
+        timeoutMs: AZ_TIMEOUT_MS,
+      })
+      .pipe(
+        Effect.map((output) => parsePatAccount(output.stdout)),
+        Effect.orElseSucceed(() => ({ status: "unverified" as const })),
+      );
+  });
+
   const execute: AzureDevOpsCli["Service"]["execute"] = Effect.fn("AzureDevOpsCli.execute")(
     function* (input) {
       let args = input.args;
       if (detectsScope(args)) {
         // Windows az running in WSL cannot inspect the server's Linux checkout.
-        const remoteUrl =
-          input.remoteUrl ??
-          (yield* process
-            .run({
-              operation: "AzureDevOpsCli.resolveScope",
-              command: "git",
-              args: ["remote", "-v"],
-              cwd: input.cwd,
-              env: {
-                GIT_DIR: undefined,
-                GIT_WORK_TREE: undefined,
-                GIT_COMMON_DIR: undefined,
-                GIT_INDEX_FILE: undefined,
-                GIT_OBJECT_DIRECTORY: undefined,
-                GIT_ALTERNATE_OBJECT_DIRECTORIES: undefined,
-              },
-              timeoutMs: input.timeoutMs ?? AZ_TIMEOUT_MS,
-              maxOutputBytes: 64 * 1024,
-              allowNonZeroExit: true,
-            })
-            .pipe(
-              Effect.map((remotes) =>
-                remotes.exitCode === 0 && !remotes.stdoutTruncated && !remotes.stdoutInvalidUtf8
-                  ? primaryRemoteUrl(remotes.stdout)
-                  : null,
-              ),
-              Effect.orElseSucceed(() => null),
-            ));
+        const remoteUrl = input.remoteUrl ?? (yield* checkoutRemoteUrl(input));
         if (remoteUrl !== null) args = scopeAzureCliArgs(args, remoteUrl);
       }
       return yield* process
@@ -782,6 +821,7 @@ export const make = Effect.gen(function* () {
   });
 
   return AzureDevOpsCli.of({
+    patAccount,
     execute,
     executeAll,
     listPullRequests: Effect.fn("AzureDevOpsCli.listPullRequests")(function (input) {

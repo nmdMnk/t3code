@@ -118,7 +118,7 @@ const CAPABILITIES: PullRequestCapabilities = {
 const UNAVAILABLE_REQUIREMENT = {
   missing:
     "Azure CLI (`az`) with the Azure DevOps extension is required. Install `az`, then run `az extension add --name azure-devops`.",
-  unauthenticated: "Azure CLI is not signed in. Run `az login` and retry.",
+  unauthenticated: "Azure CLI is not signed in. Run `az login` or `az devops login` and retry.",
 };
 
 /**

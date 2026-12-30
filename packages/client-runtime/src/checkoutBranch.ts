@@ -10,7 +10,8 @@ export function resolveCheckoutBranch(
   status: Pick<VcsBranchStatus, "refName" | "isRepo"> | null | undefined,
   fallbackBranch: string | null,
 ): string | null {
-  return status?.isRepo ? status.refName : fallbackBranch;
+  // An SVN folder is no Git repository but still names its branch.
+  return status?.isRepo ? status.refName : (status?.refName ?? fallbackBranch);
 }
 
 const BRANCH_LABEL_MAX_LENGTH = 18;

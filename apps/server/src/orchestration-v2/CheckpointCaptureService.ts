@@ -14,6 +14,8 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
+import { commandItemOutput } from "@t3tools/shared/commandOutput";
+
 import * as CheckpointService from "./CheckpointService.ts";
 import * as EventSink from "./EventSink.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
@@ -136,6 +138,39 @@ export const layer: Layer.Layer<
         const excludePaths = nested?.get(target.id);
         return excludePaths === undefined ? {} : { excludePaths };
       };
+      /** What the run's commands printed, its subagents' included. */
+      const commandOutputs = Effect.gen(function* () {
+        const { turnItems, subagents } = yield* projections.getThreadRecords(
+          input.threadId,
+          ["turnItems", "subagents"],
+          {
+            turnItemTypes: ["command_execution"],
+            turnItemRunIds: [run.id],
+            subagentRunIds: [run.id],
+          },
+        );
+        const children = yield* Effect.forEach(
+          new Set(subagents.flatMap(({ childThreadId }) => childThreadId ?? [])),
+          (childThreadId) =>
+            projections.getThreadRecords(childThreadId, ["turnItems"], {
+              turnItemTypes: ["command_execution"],
+            }),
+          { concurrency: 4 },
+        );
+        return [...turnItems, ...children.flatMap((child) => child.turnItems)].flatMap((item) =>
+          item.type === "command_execution" &&
+          DateTime.isGreaterThanOrEqualTo(item.startedAt ?? item.updatedAt, run.requestedAt)
+            ? (commandItemOutput(item) ?? [])
+            : [],
+        );
+      }).pipe(
+        Effect.catch((cause) =>
+          Effect.logWarning("orchestration V2 checkpoint command outputs failed", {
+            runId: run.id,
+            cause: String(cause),
+          }).pipe(Effect.as([])),
+        ),
+      );
       // Each scope is checked on its own, so a retried capture fills only what is missing.
       const captureRoot = Effect.gen(function* () {
         // Materializing a baseline waits on the folder's lock before the capture does.
@@ -154,6 +189,7 @@ export const layer: Layer.Layer<
           capturedAt,
           forceMissing: sideChat,
           capturesBeforeLock,
+          commandOutputs,
           ...excluded(scope),
         });
         return { threadStartCheckpoint, baselineCheckpoint, checkpoint };

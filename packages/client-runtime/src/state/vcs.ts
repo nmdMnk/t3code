@@ -33,6 +33,7 @@ import {
   type EnvironmentRpcInput,
 } from "../rpc/client.ts";
 import { type AtomCommand, followStreamInEnvironment, runAtomCommand } from "./runtime.ts";
+import { projectFileWriteRevision } from "./projectCommands.ts";
 import { vcsCommandConcurrency, vcsCommandScheduler } from "./vcsCommandScheduler.ts";
 import {
   invalidateCachedVcsRefs,
@@ -360,6 +361,15 @@ export function createVcsEnvironmentAtoms<R, E>(
       cwd: target.input.cwd,
     });
 
+  // An SVN panel reads the folder itself, with no status stream to tell it of the new files.
+  const checkoutMoved = (target: VcsRefsTarget, registry: AtomRegistry.AtomRegistry) => {
+    registry.update(
+      projectFileWriteRevision(target.environmentId, target.input.cwd),
+      (count) => count + 1,
+    );
+    return invalidateRefs(target, registry);
+  };
+
   const refreshStatusChangedRefs = {
     onStart: (target: VcsRefsTarget, registry: AtomRegistry.AtomRegistry) =>
       registry.get(vcsRefsCacheStateAtom(target)).revision,
@@ -482,14 +492,14 @@ export function createVcsEnvironmentAtoms<R, E>(
       tag: WS_METHODS.vcsCreateRef,
       scheduler: vcsCommandScheduler,
       concurrency: vcsCommandConcurrency,
-      onSettled: invalidateRefs,
+      onSettled: checkoutMoved,
     }),
     switchRef: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:vcs:switch-ref",
       tag: WS_METHODS.vcsSwitchRef,
       scheduler: vcsCommandScheduler,
       concurrency: vcsCommandConcurrency,
-      onSettled: invalidateRefs,
+      onSettled: checkoutMoved,
     }),
     init: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:vcs:init",

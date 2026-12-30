@@ -236,6 +236,7 @@ export interface CheckpointServiceV2Shape {
     readonly excludePaths?: ReadonlyArray<string>;
     /** `capturesSoFar` from before an earlier wait on the folder's lock, when there was one. */
     readonly capturesBeforeLock?: number;
+    readonly commandOutputs?: CheckpointStore.CaptureCheckpointInput["commandOutputs"];
   }) => Effect.Effect<OrchestrationV2Checkpoint, CheckpointServiceV2Error>;
   /** How many captures have finished in a folder, for a caller that waits on it before `capture`. */
   readonly capturesSoFar: (cwd: string) => Effect.Effect<number>;
@@ -497,9 +498,20 @@ export const layer: Layer.Layer<
       },
     );
 
+    const keepsCheckpoints = (cwd: string) =>
+      checkpointStore
+        .isGitRepository(cwd)
+        .pipe(
+          Effect.flatMap((isRepository) =>
+            isRepository
+              ? Effect.succeed(true)
+              : (checkpointStore.isWorkingCopy?.(cwd) ?? Effect.succeed(false)),
+          ),
+        );
+
     // A failed probe is an operational error, not proof that the workspace has no repository.
     const probeRepository = (scope: OrchestrationV2CheckpointScope) =>
-      checkpointStore.isGitRepository(scope.cwd).pipe(
+      keepsCheckpoints(scope.cwd).pipe(
         Effect.map((isRepository) =>
           isRepository ? ("repository" as const) : ("missing" as const),
         ),
@@ -554,7 +566,7 @@ export const layer: Layer.Layer<
       withWorkspaceLock(
         input.scope.cwd,
         Effect.gen(function* () {
-          if (!(yield* checkpointStore.isGitRepository(input.scope.cwd))) {
+          if (!(yield* keepsCheckpoints(input.scope.cwd))) {
             return;
           }
 
@@ -786,6 +798,9 @@ export const layer: Layer.Layer<
                   checkpointRef,
                   ...(input.ordinalWithinScope > 0 ? { previousCheckpointRef } : {}),
                   ...(input.excludePaths === undefined ? {} : { excludePaths: input.excludePaths }),
+                  ...(input.commandOutputs === undefined
+                    ? {}
+                    : { commandOutputs: input.commandOutputs }),
                 }).pipe(Effect.map((range) => ({ status: "ready" as const, range })))
               : checkpointStore
                   .captureHeadCheckpoint({

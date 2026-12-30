@@ -7,6 +7,7 @@ import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
 
 import type { ComposerThreadTarget, DraftId } from "../../composerDraftStore";
+import { selectThreadBranchBaseRef, useDiffPanelStore } from "../../diffPanelStore";
 import { useT3ProjectFileState } from "../../hooks/useT3ProjectFileScripts";
 import { type EnvMode, type EnvironmentOption } from "../BranchToolbar.logic";
 import { BranchToolbar } from "../BranchToolbar";
@@ -43,11 +44,17 @@ import { useProject } from "../../state/entities";
 import { serverEnvironment } from "../../state/server";
 import { filesystemEnvironment } from "../../state/filesystem";
 import { useEnvironmentQuery } from "../../state/query";
+import { vcsEnvironment } from "../../state/vcs";
 import { ThreadDetailsThreadIssueRows } from "./ThreadDetailsIssueRows";
 import { ThreadDetailsThreadPrRows } from "./ThreadDetailsPrRows";
 import { shortcutLabelForCommand } from "../../keybindings";
 import { cn } from "../../lib/utils";
 import { SlidersHorizontalIcon } from "lucide-react";
+import {
+  useFolderProvider,
+  WorkingCopyActionsControl,
+  WorkingCopyLocationRow,
+} from "../workingCopy/WorkingCopyThreadDetails";
 import { ThreadDetailsControl } from "./ThreadDetailsControl";
 import {
   THREAD_DETAILS_PANEL_ICON_CLASS,
@@ -94,6 +101,7 @@ interface ThreadDetailsPanelProps extends Pick<
   onCheckoutPullRequestRequest?: (reference: string) => void;
   onComposerFocusRequest: () => void;
   onOpenChanges?: () => void;
+  onOpenWorkingCopyChanges?: () => void;
   onRunProjectScript: (script: ProjectScript) => void;
   onAddProjectScript: ComponentProps<typeof ProjectScriptsControl>["onAddScript"];
   onUpdateProjectScript: ComponentProps<typeof ProjectScriptsControl>["onUpdateScript"];
@@ -141,6 +149,20 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
     scratchWorkspaceRoot !== undefined &&
     project !== null &&
     !isScratchProject(project, scratchWorkspaceRoot);
+  const folderProvider = useFolderProvider(
+    props.environmentId,
+    offersGit && !props.isGitRepo ? props.gitCwd : null,
+  );
+  // Null on an SVN repository without the usual layout, whose branches nobody can tell.
+  const folderStatus = useEnvironmentQuery(
+    folderProvider.isSvn && props.gitCwd !== null
+      ? vcsEnvironment.status({ environmentId: props.environmentId, input: { cwd: props.gitCwd } })
+      : null,
+  );
+  const hasSvnBranch = folderProvider.isSvn && folderStatus.data?.refName != null;
+  const changesBaseRef = useDiffPanelStore((state) =>
+    selectThreadBranchBaseRef(state, activeThreadRef),
+  );
   // Until its new worktree exists, `gitCwd` is the project's checkout, whose changes it won't get.
   const awaitsNewWorktree =
     props.offersWorkspaceModes &&
@@ -208,15 +230,16 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
           workspace: visible.workspace,
           openIn: visible.openIn && props.showOpenInPicker,
           scripts: visible.scripts && props.activeProjectScripts !== undefined,
-          branch: offersGit && folderIsRepo && visible.branch,
+          branch: offersGit && (folderIsRepo || hasSvnBranch) && visible.branch,
           // Without a branch selector, linked pull requests and issues still need somewhere to show.
-          pullRequests: !(offersGit && folderIsRepo) && visible.branch,
+          pullRequests: !(offersGit && (folderIsRepo || hasSvnBranch)) && visible.branch,
           // A plain folder that tracks repositories is not asked to become one itself.
           git:
             offersGit &&
             props.activeProjectName !== undefined &&
             (folderIsRepo || (!tracksFolders && taskFolder === null)) &&
-            (visible.gitActions || (showChanges && folderIsRepo)),
+            !folderProvider.isLoading &&
+            (visible.gitActions || (showChanges && (folderIsRepo || folderProvider.isSvn))),
           // Also for a project that tracks nothing: a thread can change a submodule.
           repositories: offersGit && density !== "essential" && visible.repositories,
         };
@@ -277,10 +300,22 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
             show.branch || show.pullRequests ? (
               <>
                 {show.branch ? (
-                  <BranchToolbar layout="panel" panelSection="branch" {...branchToolbarProps} />
+                  <BranchToolbar
+                    layout="panel"
+                    panelSection="branch"
+                    {...branchToolbarProps}
+                    // SVN has no worktrees, whatever mode new threads start in.
+                    {...(hasSvnBranch ? { envMode: "local", forceNewWorktree: false } : {})}
+                  />
                 ) : null}
                 {show.pullRequests ? (
                   <>
+                    {folderProvider.isSvn && props.gitCwd ? (
+                      <WorkingCopyLocationRow
+                        environmentId={props.environmentId}
+                        cwd={props.gitCwd}
+                      />
+                    ) : null}
                     <ThreadDetailsThreadPrRows
                       threadRef={activeThreadRef}
                       project={project}
@@ -292,7 +327,24 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
               </>
             ) : null,
           git:
-            show.git && props.gitCwd ? (
+            show.git && props.gitCwd && folderProvider.isSvn ? (
+              <WorkingCopyActionsControl
+                key={props.gitCwd}
+                environmentId={props.environmentId}
+                cwd={props.gitCwd}
+                name={props.activeProjectName ?? ""}
+                compact={density !== "full"}
+                showActions={visible.gitActions}
+                showChanges={showChanges}
+                comparison={
+                  folderStatus.data?.refName != null && !folderStatus.data.isDefaultRef
+                    ? { branch: folderStatus.data.refName, baseRef: changesBaseRef }
+                    : null
+                }
+                workspaceMutationId={props.workspaceMutationId}
+                onOpenChanges={props.onOpenWorkingCopyChanges}
+              />
+            ) : show.git && props.gitCwd ? (
               <GitActionsControl
                 compact={density !== "full"}
                 showActions={visible.gitActions}
@@ -315,7 +367,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
               taskFolder={taskFolder}
               reachesTracked={props.worktreePath === null ? tracksFolders : taskFolder !== null}
               onTaskFolderChange={taskFolderQuery.refresh}
-              explainsEmpty={!folderIsRepo}
+              explainsEmpty={!folderIsRepo && !folderProvider.isSvn}
               showActions={visible.gitActions}
             />
           ) : null,
@@ -400,7 +452,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
                 align="start"
                 side="bottom"
               >
-                <ThreadDetailsItemsMenuItems />
+                <ThreadDetailsItemsMenuItems isSvn={folderProvider.isSvn} />
               </MenuPopup>
             </Menu>
           </>

@@ -56,6 +56,9 @@ const CHECKOUT_REFRESH_RETRY = Schedule.exponential(Duration.seconds(1)).pipe(
   ),
 );
 const MAX_FAILURE_DIAGNOSTIC_VALUE_LENGTH = 128;
+// svn writes its database for every file of an update, so the branch is read once it is done.
+const SVN_DATABASE = "wc.db";
+const SVN_SETTLE_DELAY = Duration.millis(500);
 const GIT_INIT_PROBE_INTERVAL = Duration.millis(100);
 const GIT_INIT_PROBE_RETRY = 50;
 
@@ -1508,9 +1511,16 @@ export const make = Effect.gen(function* () {
         Stream.filter((event) => {
           const name = path.basename(event.path);
           return (
-            name === "HEAD" || name === "index" || (name === "HEAD.lock" && event._tag === "Remove")
+            name === "HEAD" ||
+            name === "index" ||
+            name === SVN_DATABASE ||
+            (name === "HEAD.lock" && event._tag === "Remove")
           );
         }),
+        (headEvents) =>
+          path.basename(headPath) === SVN_DATABASE
+            ? Stream.debounce(headEvents, SVN_SETTLE_DELAY)
+            : headEvents,
         // Reftable repos keep a static HEAD placeholder and replace tables.list (and commondir's in worktrees).
         (headEvents) =>
           reftableDirs.reduce(

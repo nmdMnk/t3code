@@ -3,6 +3,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 
 import type {
@@ -19,6 +20,7 @@ import { VcsRepositoryDetectionError, VcsUnsupportedOperationError } from "@t3to
 import * as ServerConfig from "../config.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
+import * as WorkingCopyService from "../workingCopy/WorkingCopyService.ts";
 import * as KnownWorkspaces from "../workspace/KnownWorkspaces.ts";
 
 const WORKSPACE_BOUND_SUBJECTS = {
@@ -50,6 +52,10 @@ export const make = Effect.gen(function* () {
   const vcsRegistry = yield* VcsDriverRegistry.VcsDriverRegistry;
   const git = yield* GitVcsDriver.GitVcsDriver;
   const knownWorkspaces = yield* KnownWorkspaces.KnownWorkspaces;
+  // Optional, so a layer that reviews only Git needs no other version control.
+  const workingCopy = Option.getOrNull(
+    yield* Effect.serviceOption(WorkingCopyService.WorkingCopyService),
+  );
 
   const canonicalizePath = (value: string) => {
     const resolvedPath = path.resolve(value);
@@ -98,7 +104,10 @@ export const make = Effect.gen(function* () {
     yield* assertWorkspaceBoundCwd("ReviewService.getBranchCommits", input.cwd);
 
     const handle = yield* vcsRegistry.detect({ cwd: input.cwd, requestedKind: "auto" });
-    if (!handle) return { commits: [], truncated: false };
+    if (!handle) {
+      const commits = workingCopy && (yield* workingCopy.getReviewCommits(input.cwd));
+      return commits ?? { commits: [], truncated: false };
+    }
     if (handle.kind !== "git") {
       return yield* new VcsUnsupportedOperationError({
         operation: "ReviewService.getBranchCommits",
@@ -119,7 +128,7 @@ export const make = Effect.gen(function* () {
       return {
         cwd: input.cwd,
         generatedAt: yield* DateTime.now,
-        sources: [],
+        sources: (workingCopy && (yield* workingCopy.getReviewSources(input))) ?? [],
       };
     }
 
@@ -133,6 +142,9 @@ export const make = Effect.gen(function* () {
 
     const handle = yield* vcsRegistry.detect({ cwd: input.cwd, requestedKind: "auto" });
     if (handle?.kind !== "git") {
+      const contents =
+        handle || workingCopy === null ? null : yield* workingCopy.getReviewFileContents(input);
+      if (contents !== null) return contents;
       return yield* new VcsUnsupportedOperationError({
         operation: "ReviewService.getDiffFileContents",
         kind: handle?.kind ?? "unknown",

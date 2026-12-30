@@ -53,6 +53,7 @@ import { buildFileTreePathUpdates, shouldRebuildFileTree } from "./fileTreePathR
 import { loadFileAncestors } from "./loadFileAncestors";
 import { useDirectoryEntries } from "./useDirectoryEntries";
 import { useFileCopy } from "./useFileCopy";
+import { useSvnFileMenu } from "../workingCopy/useSvnFileMenu";
 import { useFileDownload } from "./useFileDownload";
 import { useProjectPathSearch } from "~/state/queries";
 import type { FileTabMode } from "~/rightPanelStore";
@@ -204,6 +205,7 @@ export default function FileBrowserPanel({
   const composerRef = useComposerHandleContext();
   const view = useOwnerWindow();
   const fileContextMenu = useFileContextMenu(environmentId);
+  const svnFileMenu = useSvnFileMenu(environmentId, cwd);
   const downloadFile = useFileDownload(environmentId);
   const copyFile = useFileCopy(environmentId);
   const {
@@ -295,6 +297,7 @@ export default function FileBrowserPanel({
             ...(copyFile && item.kind !== "directory"
               ? [{ id: "copy-file", label: gt`Copy file` }]
               : []),
+            ...(isFile ? svnFileMenu.items : []),
             { id: "copy-path", label: gt`Copy path` },
             { id: "copy-mention", label: gt`Copy mention` },
             { id: "add-to-chat", label: gt`Add to chat` },
@@ -303,6 +306,7 @@ export default function FileBrowserPanel({
           pointerIsFresh ? pointer.source : undefined,
         );
         if (clicked === null) return;
+        if (await svnFileMenu.activate(clicked, relativePath)) return;
         // Open-with submenu ids are absent from the top-level item list.
         const isFileMenuAction =
           fileMenuItems.some((entry) => entry.id === clicked) || clicked.startsWith("editor:");

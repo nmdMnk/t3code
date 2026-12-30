@@ -2,6 +2,7 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
 
 import { trimAsciiWhitespace } from "@t3tools/contracts/baseSchemas";
 import {
@@ -29,11 +30,13 @@ import {
   type VcsStatusResult,
 } from "@t3tools/contracts/git";
 import type { VcsError } from "@t3tools/contracts/vcs";
+import type { WorkingCopyError } from "@t3tools/contracts/workingCopy";
 
 import * as GitManager from "./GitManager.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
 import { withGitActionLease, withGitCheckoutLease } from "../workspace/workspaceLease.ts";
+import * as WorkingCopyService from "../workingCopy/WorkingCopyService.ts";
 
 export interface GitWorkflowCheckoutOptions {
   /** Runs inside the checkout lease before changing HEAD. */
@@ -236,6 +239,22 @@ const makeWithGitManager = Effect.fn("GitWorkflowService.makeWithGitManager")(fu
   const registry = yield* VcsDriverRegistry.VcsDriverRegistry;
   const git = yield* GitVcsDriver.GitVcsDriver;
   const fileSystem = yield* FileSystem.FileSystem;
+  // Names and switches the branches of folders that Git does not own.
+  const workingCopy = Option.getOrNull(
+    yield* Effect.serviceOption(WorkingCopyService.WorkingCopyService),
+  );
+  const workingCopyBranch = (cwd: string) =>
+    workingCopy === null
+      ? Effect.succeed(null)
+      : workingCopy.currentBranch(cwd).pipe(Effect.orElseSucceed(() => null));
+  const asCommandError = (operation: string, cwd: string) => (cause: WorkingCopyError) =>
+    new GitCommandError({
+      operation,
+      command: "svn",
+      cwd,
+      detail: "detail" in cause ? cause.detail : cause.message,
+      cause,
+    });
 
   // Nested projects and path aliases must share the checkout's branch-mutation lease.
   const checkoutRoot = (rootPath: string) =>
@@ -400,13 +419,19 @@ const makeWithGitManager = Effect.fn("GitWorkflowService.makeWithGitManager")(fu
         Effect.flatMap((isGitRepository) =>
           isGitRepository
             ? gitManager.localStatus(input, options)
-            : Effect.succeed(nonRepositoryLocalStatus()),
+            : workingCopyBranch(input.cwd).pipe(
+                Effect.map((branch) => ({
+                  ...nonRepositoryLocalStatus(),
+                  refName: branch?.name ?? null,
+                  isDefaultRef: branch?.isDefault ?? false,
+                })),
+              ),
         ),
       );
     }),
     currentBranch: Effect.fn("GitWorkflowService.currentBranch")(function* (cwd) {
       if (!(yield* detectGitRepositoryForStatus("GitWorkflowService.currentBranch", cwd))) {
-        return null;
+        return (yield* workingCopyBranch(cwd))?.name ?? null;
       }
       const result = yield* git.execute({
         operation: "GitWorkflowService.currentBranch",
@@ -467,6 +492,10 @@ const makeWithGitManager = Effect.fn("GitWorkflowService.makeWithGitManager")(fu
         .pipe(
           Effect.map((result) => (result.exitCode === 0 ? result.stdout.trim() || null : null)),
           Effect.orElseSucceed(() => null),
+          Effect.filterOrElse(
+            (head) => head !== null || workingCopy === null,
+            () => workingCopy?.databasePath(cwd) ?? Effect.succeed(null),
+          ),
         );
     }),
     pullCurrentBranch: Effect.fn("GitWorkflowService.pullCurrentBranch")(function (cwd) {
@@ -534,7 +563,12 @@ const makeWithGitManager = Effect.fn("GitWorkflowService.makeWithGitManager")(fu
     listRefs: Effect.fn("GitWorkflowService.listRefs")(function (input) {
       return detectGitRepositoryForCommand("GitWorkflowService.listRefs", input.cwd).pipe(
         Effect.flatMap((isGitRepository) =>
-          isGitRepository ? git.listRefs(input) : Effect.succeed(nonRepositoryListRefs()),
+          isGitRepository
+            ? git.listRefs(input)
+            : (workingCopy?.listRefs(input) ?? Effect.succeed(null)).pipe(
+                Effect.map((refs) => refs ?? nonRepositoryListRefs()),
+                Effect.mapError(asCommandError("GitWorkflowService.listRefs", input.cwd)),
+              ),
         ),
       );
     }),
@@ -625,8 +659,27 @@ const makeWithGitManager = Effect.fn("GitWorkflowService.makeWithGitManager")(fu
         Effect.andThen(git.deleteLocalBranch(input)),
       );
     }),
-    createRef: Effect.fn("GitWorkflowService.createRef")(function (input, options) {
-      return ensureGitCommand("GitWorkflowService.createRef", input.cwd).pipe(
+    createRef: Effect.fn("GitWorkflowService.createRef")(function* (input, options) {
+      if (
+        workingCopy !== null &&
+        !(yield* detectGitRepositoryForCommand("GitWorkflowService.createRef", input.cwd)) &&
+        (yield* workingCopyBranch(input.cwd)) !== null
+      ) {
+        const andSwitch = input.switchRef === true;
+        const create = workingCopy
+          .createBranch({ cwd: input.cwd, name: input.refName, andSwitch })
+          .pipe(
+            Effect.map((refName) => ({ refName })),
+            Effect.mapError(asCommandError("GitWorkflowService.createRef", input.cwd)),
+          );
+        return yield* andSwitch
+          ? withCheckoutLease(
+              input.cwd,
+              (options?.beforeCheckout ?? Effect.void).pipe(Effect.andThen(create)),
+            )
+          : create;
+      }
+      return yield* ensureGitCommand("GitWorkflowService.createRef", input.cwd).pipe(
         Effect.flatMap((handle) =>
           input.switchRef
             ? withCheckoutLease(
@@ -637,8 +690,22 @@ const makeWithGitManager = Effect.fn("GitWorkflowService.makeWithGitManager")(fu
         ),
       );
     }),
-    switchRef: Effect.fn("GitWorkflowService.switchRef")(function (input, options) {
-      return ensureGitCommand("GitWorkflowService.switchRef", input.cwd).pipe(
+    switchRef: Effect.fn("GitWorkflowService.switchRef")(function* (input, options) {
+      if (
+        workingCopy !== null &&
+        !(yield* detectGitRepositoryForCommand("GitWorkflowService.switchRef", input.cwd)) &&
+        (yield* workingCopyBranch(input.cwd)) !== null
+      ) {
+        const move = workingCopy.switchBranch({ cwd: input.cwd, name: input.refName }).pipe(
+          Effect.map((refName) => ({ refName })),
+          Effect.mapError(asCommandError("GitWorkflowService.switchRef", input.cwd)),
+        );
+        return yield* withCheckoutLease(
+          input.cwd,
+          (options?.beforeCheckout ?? Effect.void).pipe(Effect.andThen(move)),
+        );
+      }
+      return yield* ensureGitCommand("GitWorkflowService.switchRef", input.cwd).pipe(
         Effect.flatMap((handle) =>
           withCheckoutLease(
             handle.repository.rootPath,

@@ -1643,8 +1643,8 @@ function isIgnoredPath(
   hostIsWindows: boolean,
 ): boolean {
   const posixPath = trimDirectorySeparator(toPosixPath(relativePath, hostIsWindows));
-  // fff skips `.git` folders but indexes the `.git` file of a linked worktree or submodule.
-  if (/(?:^|\/)\.git(?:\/|$)/.test(posixPath)) return true;
+  // fff skips `.git` folders but indexes the `.git` file of a linked worktree or submodule, and `.svn`.
+  if (/(?:^|\/)\.(?:git|svn)(?:\/|$)/.test(posixPath)) return true;
   if (ignoredPaths.size === 0) return false;
   let candidate: string | undefined = posixPath;
   while (candidate) {
